@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.5.1 - 2026-09-27
+
+- Fixed LinkedIn captures using “Unlock hiring insights…” and other page-section headings instead of the position name.
+- Prioritized the result card matching the exact current job ID and restricted title fallbacks to the job header; stale cards and unrelated structured job records are ignored.
+- Removed follower counts from captured company names and improved company/title separation across classic and plain-text headers.
+- Kept hiring-insight and company panels out of captured job descriptions.
+- Added 18 LinkedIn extraction regression tests and verified representative layouts in Chrome.
+
 ## v2.5.0 - 2026-09-06
 
 - Added a themed Statistics page with board selection, application-to-response/interview/offer/reject conversions, and unique-job counts.

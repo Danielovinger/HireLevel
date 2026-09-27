@@ -349,27 +349,25 @@
 
   function scrapeLinkedInJob() {
     const detailPane = getDetailPane();
+    const selectedCard = getSelectedJobCard();
     const structuredJob = findStructuredJobPosting();
     const structuredCompany = cleanCompany(structuredJob?.hiringOrganization?.name || "");
-    const companySelectorCandidate = cleanCompany(
-      textFromSelectorsIn(detailPane, [
+    const companySelectorCandidate = headerTextsFromSelectors(detailPane, [
         ".job-details-jobs-unified-top-card__company-name a",
         ".job-details-jobs-unified-top-card__company-name",
         ".jobs-unified-top-card__company-name a",
         ".jobs-unified-top-card__company-name",
         ".job-details-jobs-unified-top-card__primary-description a",
         ".jobs-unified-top-card__primary-description a",
-        "a[href*='/company/']",
-      ])
-    );
+      ]).map(cleanCompany).find(isLikelyCompanyLine) || "";
     const companyFromPane =
-      (isLikelyCompanyLine(companySelectorCandidate) ? companySelectorCandidate : "") ||
-      inferCompanyFromPane(detailPane) ||
-      (isLikelyCompanyLine(structuredCompany) ? structuredCompany : "");
-    const selectedCard = getSelectedJobCard(companyFromPane);
-    const company = companyFromPane || inferCompanyFromCard(selectedCard) || structuredCompany;
+      companySelectorCandidate ||
+      (isLikelyCompanyLine(structuredCompany) ? structuredCompany : "") ||
+      inferCompanyFromPane(detailPane);
+    const company = inferCompanyFromCard(selectedCard) || companyFromPane;
     const title = firstLikelyJobTitle([
-      ...textsFromSelectorsIn(detailPane, [
+      inferTitleFromCard(selectedCard),
+      ...headerTextsFromSelectors(detailPane, [
         "[data-testid*='job-title' i]",
         "[data-test*='job-title' i]",
         ".job-details-jobs-unified-top-card__job-title h1",
@@ -379,11 +377,9 @@
         ".job-details-jobs-unified-top-card__job-title-link",
         ".job-details-jobs-unified-top-card__title",
         ".jobs-details-top-card__job-title",
-        "h1",
       ]),
-      inferTitleFromPane(detailPane, company),
       structuredJob?.title,
-      inferTitleFromCard(selectedCard),
+      inferTitleFromPane(detailPane, company),
       inferTitleFromDocumentMetadata(),
     ]);
     const description = extractDescription(detailPane, structuredJob);
@@ -400,9 +396,7 @@
     };
   }
 
-  function getSelectedJobCard(company = "") {
-    if (isVisible(lastSelectedCard)) return lastSelectedCard;
-
+  function getSelectedJobCard() {
     const currentJobId = getCurrentLinkedInJobId();
     if (currentJobId) {
       const cardById = findJobCardById(currentJobId);
@@ -414,21 +408,11 @@
       document.querySelector(".job-card-container--clickable[aria-current='true']") ||
       document.querySelector(".job-card-container--clickable[aria-selected='true']") ||
       document.querySelector(".job-card-container--clickable.jobs-card-container--active");
-    if (activeCard && (!company || elementContainsText(activeCard, company))) return activeCard;
-
-    if (company) {
-      const cards = Array.from(
-        new Set(
-          document.querySelectorAll(
-            ".jobs-search-results-list__list-item, .jobs-search-results__list-item, .job-card-container, [data-occludable-job-id]"
-          )
-        )
-      );
-      const companyCard = cards.find((card) => elementContainsText(card, company));
-      if (companyCard) return companyCard;
-    }
-
-    return activeCard || (isVisible(lastSelectedCard) ? lastSelectedCard : null);
+    // A company may advertise several roles. Never pick a card just because its
+    // company matches, or reuse the last clicked card after SPA/back navigation.
+    if (isVisible(activeCard) && (!currentJobId || cardMatchesJobId(activeCard, currentJobId))) return activeCard;
+    if (isVisible(lastSelectedCard) && (!currentJobId || cardMatchesJobId(lastSelectedCard, currentJobId))) return lastSelectedCard;
+    return null;
   }
 
   function rememberSelectedJobCard(event) {
@@ -461,24 +445,16 @@
     const descriptionElement = getDescriptionElement();
     const paneWithDescription = knownPanes.find((pane) => descriptionElement && pane.contains(descriptionElement));
     if (paneWithDescription) return paneWithDescription;
-    const paneWithJobHeader = knownPanes.find((pane) =>
-      pane.querySelector(
-        ".job-details-jobs-unified-top-card__job-title, .jobs-unified-top-card__job-title, a[href*='/company/']"
-      )
-    );
+    const paneWithJobHeader = knownPanes.find((pane) => inferTitleFromPane(pane));
     if (paneWithJobHeader) return paneWithJobHeader;
     if (knownPanes.length) return knownPanes[knownPanes.length - 1];
 
     let candidate = descriptionElement;
     let fallback = null;
     for (let depth = 0; candidate && depth < 10; depth += 1, candidate = candidate.parentElement) {
+      if (inferTitleFromPane(candidate)) return candidate;
+      fallback = candidate;
       if (candidate.matches?.("main")) break;
-      const lines = getCleanLines(candidate);
-      const aboutIndex = lines.findIndex((line) => line.toLowerCase() === "about the job");
-      const hasCompany = Boolean(candidate.querySelector?.("a[href*='/company/']"));
-      const hasHeading = Boolean(candidate.querySelector?.("h1, h2, [data-test-job-title]"));
-      if (aboutIndex > 0 && hasHeading) fallback = candidate;
-      if (aboutIndex > 0 && hasCompany) return candidate;
     }
     return fallback;
   }
@@ -514,26 +490,22 @@
   }
 
   function findJobCardById(jobId) {
-    const resultsRoot =
-      document.querySelector(".jobs-search-results-list") ||
-      document.querySelector(".scaffold-layout__list") ||
-      document.querySelector("[class*='jobs-search-results']");
-    const roots = resultsRoot ? [resultsRoot] : [document];
+    const resultsRoots = Array.from(document.querySelectorAll(".jobs-search-results-list, .scaffold-layout__list"));
+    const roots = resultsRoots.length ? resultsRoots : [document];
     const selectors = [
       `[data-occludable-job-id="${jobId}"]`,
       `[data-job-id="${jobId}"]`,
       `[data-entity-urn*="${jobId}"]`,
       `a[href*="/jobs/view/${jobId}"]`,
       `a[href*="currentJobId=${jobId}"]`,
-      `a[href*="${jobId}"]`,
     ];
 
     for (const root of roots) {
       for (const selector of selectors) {
-        const match = root.querySelector?.(selector);
-        if (!match) continue;
-        const card = findCardContainer(match);
-        if (card) return card;
+        for (const match of root.querySelectorAll(selector)) {
+          const card = findCardContainer(match);
+          if (isVisible(card) && cardMatchesJobId(card, jobId)) return card;
+        }
       }
     }
     return null;
@@ -544,45 +516,74 @@
       ".jobs-search-results-list__list-item, .jobs-search-results__list-item, .job-card-container, [data-view-name='job-card'], [data-occludable-job-id], [data-job-id], li[role='listitem']"
     );
     if (knownCard) return knownCard;
+    // Unknown card markup must still be inside the results list. A detail-pane
+    // job link is not a result card and must not turn the whole panel into one.
+    if (!element.closest?.(".jobs-search-results-list, .scaffold-layout__list")) return null;
+    return element.closest("li") || element.closest("[role='listitem']");
+  }
 
-    let candidate = element;
-    let best = null;
-    for (let depth = 0; candidate && depth < 7; depth += 1, candidate = candidate.parentElement) {
-      const textLength = cleanText(candidate.innerText || candidate.textContent || "").length;
-      if (textLength > 1800) break;
-      if (textLength >= 10) best = candidate;
-    }
-    return best;
+  function cardMatchesJobId(card, jobId) {
+    if (!card || !jobId) return false;
+    const markers = [card, ...card.querySelectorAll("[data-occludable-job-id], [data-job-id], [data-entity-urn], a[href]")];
+    return markers.some((element) => {
+      const explicitId = element.getAttribute("data-occludable-job-id") || element.getAttribute("data-job-id");
+      if (explicitId) return explicitId === jobId;
+      const urn = element.getAttribute("data-entity-urn") || "";
+      if (/^urn:li:(?:fsd_)?jobPosting:\d+$/.test(urn)) return urn.split(":").pop() === jobId;
+      return linkedInJobIdFromUrl(element.getAttribute("href")) === jobId;
+    });
+  }
+
+  function headerTextsFromSelectors(pane, selectors) {
+    if (!pane) return [];
+    const description = getDescriptionElement();
+    const cutoff = Array.from(description?.querySelectorAll("h1, h2, h3, h4, [role='heading'], span") || [])
+      .find((element) => cleanText(element.innerText || element.textContent).toLowerCase() === "about the job") || description;
+    return selectors.flatMap((selector) => Array.from(pane.querySelectorAll(selector)))
+      .filter((element) => isVisible(element) && !element.closest(`#${wrapperId}`))
+      .filter((element) => !cutoff || (!element.contains(cutoff) && Boolean(element.compareDocumentPosition(cutoff) & 4)))
+      .map((element) => cleanText(element.innerText || element.textContent || ""));
   }
 
   function inferTitleFromPane(pane, company = "") {
     if (!pane) return "";
-    const lines = getCleanLines(pane).slice(0, 24);
-    const companyKey = normalizeMatchText(company);
-    const companyIndex = companyKey ? lines.findIndex((line) => normalizeMatchText(line).includes(companyKey)) : -1;
-    const titleAfterCompany =
-      companyIndex >= 0
-        ? lines.slice(companyIndex + 1, companyIndex + 6).find((line) => isLikelyPaneTitleLine(line, company))
-        : "";
-    return firstLikelyJobTitle(
-      [
-        titleAfterCompany,
-        ...Array.from(pane.querySelectorAll("[data-test-job-title], h1, h2"), (heading) => cleanText(heading.innerText || heading.textContent || "")),
-      ]
-    );
+    const jobId = getCurrentLinkedInJobId();
+    const linkSelectors = jobId ? [`a[href*='/jobs/view/${jobId}']`, `a[href*='currentJobId=${jobId}']`] : [];
+    const jobLinks = linkSelectors.flatMap((selector) => Array.from(pane.querySelectorAll(selector)))
+      .filter((element) => linkedInJobIdFromUrl(element.getAttribute("href")) === jobId);
+    const linkTitles = jobLinks.filter(isVisible).map((element) => cleanText(element.innerText || element.textContent));
+    const headingTitle = firstLikelyJobTitle([
+      ...headerTextsFromSelectors(pane, ["[data-test-job-title]", "h1", "h2", "[role='heading']"]),
+      ...linkTitles,
+    ].filter((line) => isLikelyPaneTitleLine(line, company)));
+    if (headingTitle) return headingTitle;
+
+    // Some LinkedIn layouts render the role as plain text. Restrict this weak
+    // fallback to the lines next to the known company, above About the job.
+    const headerCompany = company || headerTextsFromSelectors(pane, ["a[href*='/company/']"]).map(cleanCompany).find(isLikelyCompanyLine);
+    if (!headerCompany) return "";
+    const allLines = getCleanLines(pane);
+    const aboutIndex = allLines.findIndex((line) => line.toLowerCase() === "about the job");
+    const lines = allLines.slice(0, aboutIndex < 0 ? 12 : Math.min(12, aboutIndex));
+    const companyIndex = lines.findIndex((line) => normalizeMatchText(cleanCompany(line)) === normalizeMatchText(headerCompany));
+    if (companyIndex < 0) return "";
+    return firstLikelyJobTitle([...lines.slice(companyIndex + 1, companyIndex + 3), lines[companyIndex - 1]]
+      .filter((line) => isLikelyPaneTitleLine(line, headerCompany)));
   }
 
   function inferCompanyFromPane(pane) {
     if (!pane) return "";
-    const companyLink = pane.querySelector("a[href*='/company/']");
-    if (companyLink) return cleanCompany(companyLink.innerText);
-    const lines = getCleanLines(pane).slice(0, 8);
+    const headerCompany = headerTextsFromSelectors(pane, ["a[href*='/company/']"]).map(cleanCompany).find(isLikelyCompanyLine);
+    if (headerCompany) return headerCompany;
+    const allLines = getCleanLines(pane);
+    const aboutIndex = allLines.findIndex((line) => line.toLowerCase() === "about the job");
+    const lines = allLines.slice(0, aboutIndex < 0 ? 8 : Math.min(8, aboutIndex));
     const title = inferTitleFromPane(pane);
-    const titleIndex = lines.findIndex((line) => line === title);
-    const companyBeforeTitle = titleIndex > 0 ? lines.slice(Math.max(0, titleIndex - 3), titleIndex).reverse().find(isLikelyCompanyLine) : "";
-    const companyAfterTitle = lines.slice(Math.max(0, titleIndex + 1)).find(isLikelyCompanyLine);
-    const companyLine = companyBeforeTitle || companyAfterTitle || lines.find(isLikelyCompanyLine);
-    return cleanCompany(companyLine || "");
+    const titleIndex = lines.findIndex((line) => normalizeLinkedInJobTitle(line) === title);
+    const adjacent = titleIndex >= 0 ? [...lines.slice(titleIndex + 1, titleIndex + 4), lines[titleIndex - 1]] : [];
+    const nearbyCompany = adjacent.filter((line) => normalizeLinkedInJobTitle(line) !== title).map(cleanCompany).find(isLikelyCompanyLine);
+    if (nearbyCompany) return nearbyCompany;
+    return textsFromSelectorsIn(pane, ["a[href*='/company/']"]).map(cleanCompany).find(isLikelyCompanyLine) || "";
   }
 
   function inferTitleFromCard(card) {
@@ -590,7 +591,6 @@
     return firstLikelyJobTitle([
       card.querySelector(".job-card-list__title--link")?.innerText,
       card.querySelector(".job-card-list__title")?.innerText,
-      card.querySelector("[data-view-name='job-card'] a")?.innerText,
       card.querySelector("a[href*='/jobs/view/']")?.innerText,
       card.querySelector("a[href*='currentJobId=']")?.innerText,
     ]);
@@ -607,10 +607,17 @@
   }
 
   function getCurrentLinkedInJobId() {
-    const url = new URL(location.href);
+    return linkedInJobIdFromUrl(location.href);
+  }
+
+  function linkedInJobIdFromUrl(value) {
+    if (!value) return "";
+    let url;
+    try { url = new URL(value, location.href); } catch { return ""; }
+    if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return "";
     const queryId = url.searchParams.get("currentJobId");
     if (queryId && /^\d+$/.test(queryId)) return queryId;
-    return url.pathname.match(/\/jobs\/view\/(\d+)/)?.[1] || "";
+    return url.pathname.match(/\/jobs\/view\/(\d+)(?:\/|$)/)?.[1] || "";
   }
 
   function firstLikelyJobTitle(candidates) {
@@ -656,6 +663,12 @@
       "easy apply",
       "applied",
       "applied now",
+      "about the company",
+      "show match details",
+      "job details",
+      "job search results",
+      "jobs",
+      "linkedin",
     ];
     if (blockedTitles.includes(lower)) return false;
     if (/^(are|were) these (search )?results helpful\b/.test(lower)) return false;
@@ -663,8 +676,16 @@
     if (/^\(?\d+\)?\s+search all jobs$/.test(lower)) return false;
     if (lower.startsWith("job match is ") || lower.startsWith("see how you compare") || lower.startsWith("take the next step")) return false;
     if (lower.startsWith("exclusive job seeker insights about ")) return false;
+    if (isLinkedInPromotion(lower)) return false;
     if (lower.includes(" jobs in ") || lower.includes("job search")) return false;
     return true;
+  }
+
+  function isLinkedInPromotion(text) {
+    const lower = cleanText(text).toLowerCase();
+    return /^(?:unlock|see|view|explore) (?:hiring |job seeker |company )?insights\b/.test(lower) ||
+      /^(?:get personalized tips|reactivate premium|upgrade to premium|try premium|applicant (?:seniority|education) level|exclusive job seeker insights)\b/.test(lower) ||
+      /\b[\d.,]+\s*[km]?\+?\s+followers?\b/.test(lower);
   }
 
   function isLikelyPaneTitleLine(line, company = "") {
@@ -704,9 +725,16 @@
 
   function inferCompanyFromCard(card) {
     if (!card) return "";
+    const company = textsFromSelectorsIn(card, [
+      ".job-card-container__primary-description", ".job-card-container__company-name",
+      ".artdeco-entity-lockup__subtitle", "[data-testid*='company-name' i]", "a[href*='/company/']",
+    ]).map(cleanCompany).find(isLikelyCompanyLine);
+    if (company) return company;
     const lines = getCleanLines(card);
     const title = inferTitleFromCard(card);
-    return cleanCompany(lines.find((line) => line !== title && isLikelyCompanyLine(line)) || "");
+    const titleIndex = lines.findIndex((line) => normalizeLinkedInJobTitle(line) === title);
+    if (titleIndex < 0) return "";
+    return lines.slice(titleIndex + 1).filter((line) => normalizeLinkedInJobTitle(line) !== title).map(cleanCompany).find(isLikelyCompanyLine) || "";
   }
 
   function inferDescriptionFromPane(pane) {
@@ -714,7 +742,7 @@
     const lines = getCleanLines(pane);
     const start = lines.findIndex((line) => line.toLowerCase() === "about the job");
     if (start === -1) return "";
-    return lines.slice(start + 1).filter(isLikelyDescriptionLine).join("\n");
+    return cleanDescriptionLines(lines.slice(start + 1));
   }
 
   function extractDescription(detailPane, structuredJob) {
@@ -737,10 +765,11 @@
       "meet the hiring team",
       "similar jobs",
       "job seeker insights",
+      "about the company",
     ]);
     const selected = [];
     for (const line of lines.slice(start)) {
-      if (stopLabels.has(line.toLowerCase())) break;
+      if (stopLabels.has(line.toLowerCase()) || /^(?:unlock hiring insights|exclusive job seeker insights)\b/i.test(line)) break;
       if (isLikelyDescriptionLine(line)) selected.push(line);
     }
     const description = selected.join("\n").trim();
@@ -764,10 +793,10 @@
     }
     if (!postings.length) return null;
     if (currentJobId) {
-      const matching = postings.find((posting) =>
-        cleanText(`${posting?.url || ""} ${posting?.identifier?.value || posting?.identifier || ""}`).includes(currentJobId)
-      );
-      if (matching) return matching;
+      return postings.find((posting) =>
+        linkedInJobIdFromUrl(posting?.url) === currentJobId ||
+        cleanText(posting?.identifier?.value || posting?.identifier || "") === currentJobId
+      ) || null;
     }
     return postings.length === 1 ? postings[0] : null;
   }
@@ -824,6 +853,8 @@
   function isLikelyCompanyLine(line) {
     const lower = cleanText(line).toLowerCase();
     if (!line || line.length > 90) return false;
+    if (isLinkedInPromotion(line) || ["about the job", "about the company", "similar jobs", "show match details", "meet the hiring team", "people you can reach out to"].includes(lower)) return false;
+    if (isLikelyLocationOnly(line) && !/,\s*(?:inc\.?|ltd\.?|llc|plc|gmbh|co\.?)$/i.test(line)) return false;
     if (line.includes("\u00b7")) return false;
     if (lower.includes("applicant") || lower.includes("promoted") || lower.includes("easy apply")) return false;
     if (lower.includes("results helpful") || lower.includes("your feedback") || lower.includes("search all jobs")) return false;
@@ -958,7 +989,9 @@
   }
 
   function cleanCompany(text) {
-    return cleanText(text.split(" · ")[0].split(" | ")[0]);
+    return cleanText(text).split(/\s*[·|]\s*/)[0]
+      .replace(/\s+\d[\d.,]*[km]?\+?\s+followers?\s*$/i, "")
+      .trim();
   }
 
   function cleanText(text) {
