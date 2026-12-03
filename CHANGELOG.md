@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.6.0 - 2026-12-03
+
+- Added drag handles and Alt+Left/Right keyboard controls to position custom columns anywhere on a board, with their jobs and saved order preserved.
+- Added duplicate and repost checks across all boards and queued extension captures, matching the same listing or normalized position title and company.
+- Added a confirmation showing every matching job's board, current column, and first application date when known; missing dates and jobs not yet applied to remain distinct.
+- Improved application-date accuracy using recorded stage history and application evidence, without treating a saved job's creation date as an application date or inventing dates for incomplete older histories.
+- Added explicit Yes, add another and No, cancel choices. Confirmed duplicates become separate applications; cancellation preserves the note, and page or board changes cancel stale captures.
+- Preserved capture IDs so repeated delivery of the same capture cannot create extra applications, including when a duplicate was explicitly approved.
+- Added regression coverage for column ordering, application-history summaries, duplicate confirmation, capture races, and all three capture widgets; updated packaged instructions and extension sync guidance.
+
 ## v2.5.1 - 2026-09-27
 
 - Fixed LinkedIn captures using “Unlock hiring insights…” and other page-section headings instead of the position name.

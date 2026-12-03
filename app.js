@@ -530,6 +530,19 @@ window.addEventListener("message", handleExtensionMessage);
 document.addEventListener("dragover", handleDragAutoScroll);
 document.addEventListener("drop", stopDragAutoScroll);
 
+HireLevelColumnOrder.bind(board, {
+  getBoard: getActiveBoard,
+  onReorder(columns) {
+    getActiveBoard().columns = columns;
+    saveState();
+    renderApp();
+  },
+  stopJobDrag() {
+    draggedJobId = null;
+    stopDragAutoScroll();
+  },
+});
+
 jobForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const formData = new FormData(jobForm);
@@ -546,6 +559,7 @@ jobForm.addEventListener("submit", (event) => {
     notes: formData.get("notes").trim(),
     source: existingJob?.source || "",
     externalId: existingJob?.externalId || "",
+    captureId: existingJob?.captureId || "",
     companyLogoUrl: existingJob?.companyLogoUrl || "",
     companyLogoDataUrl: existingJob?.companyLogoDataUrl || "",
     timeline: normalizeTimeline(existingJob?.timeline),
@@ -725,6 +739,7 @@ function renderBoard() {
     deleteColumnButton.addEventListener("click", () => deleteColumn(column.id));
 
     cardsElement.addEventListener("dragover", (event) => {
+      if (!draggedJobId) return;
       event.preventDefault();
       columnElement.classList.add("drag-over");
       clearDropMarkers();
@@ -732,11 +747,13 @@ function renderBoard() {
       dropTarget?.classList.add("drop-before");
     });
     cardsElement.addEventListener("dragleave", (event) => {
+      if (!draggedJobId) return;
       if (cardsElement.contains(event.relatedTarget)) return;
       columnElement.classList.remove("drag-over");
       clearDropMarkers();
     });
     cardsElement.addEventListener("drop", () => {
+      if (!draggedJobId) return;
       const beforeJobId = cardsElement.querySelector(".drop-before")?.dataset.jobId || null;
       stopDragAutoScroll();
       moveJob(draggedJobId, column.id, beforeJobId);
@@ -745,6 +762,7 @@ function renderBoard() {
     columnJobs.forEach((job) => cardsElement.appendChild(renderCard(job)));
     board.appendChild(columnElement);
   });
+  HireLevelColumnOrder.refresh(board, activeBoard.columns);
 }
 
 function renderBoardSelector() {
@@ -1393,8 +1411,17 @@ function addCapturedJob(rawJob) {
   const captureId = cleanText(rawJob?.captureId);
   if (!job) return { action: "skipped", captureId, reason: "missing-title-or-company", title: rawJob?.title || "", company: rawJob?.company || "" };
 
+  // A confirmed duplicate is a new application, but a repeated delivery of the
+  // same capture is not. Keep this ID through edits, JSON export, and reloads.
+  if (captureId) {
+    for (const candidateBoard of state.boards) {
+      const delivered = candidateBoard.jobs.find((item) => item.captureId === captureId);
+      if (delivered) return { action: "existing", reason: "capture-already-imported", captureId, boardId: candidateBoard.id, jobId: delivered.id, identity: getJobIdentity(delivered), title: delivered.title, company: delivered.company };
+    }
+  }
+
   const jobIdentity = getJobIdentity(job);
-  const existing = board.jobs.find((item) => getJobIdentity(item) === jobIdentity);
+  const existing = rawJob?.allowDuplicate === true ? null : board.jobs.find((item) => getJobIdentity(item) === jobIdentity);
   if (existing) {
     const mergedJob = {
       ...existing,
@@ -1435,8 +1462,13 @@ function normalizeCapturedJob(rawJob) {
   const capturedNote = normalizeCapturedNote(rawJob?.notes);
   const status = normalizeInitialCaptureStatus(rawJob?.status);
   if (!title || !company) return null;
+  const suppliedCaptureTime = cleanText(rawJob?.capturedAt);
+  const parsedCaptureTime = new Date(suppliedCaptureTime);
+  const capturedAt = Number.isFinite(parsedCaptureTime.getTime()) && parsedCaptureTime.toISOString() === suppliedCaptureTime
+    ? suppliedCaptureTime : new Date().toISOString();
   return {
     id: createId(),
+    captureId: cleanText(rawJob?.captureId),
     title,
     company,
     description,
@@ -1445,7 +1477,7 @@ function normalizeCapturedJob(rawJob) {
     externalId,
     companyLogoUrl,
     companyLogoDataUrl,
-    dateApplied: new Date().toISOString().slice(0, 10),
+    dateApplied: capturedAt.slice(0, 10),
     status,
     notes: capturedNote || "Captured from browser extension.",
     timeline: [
@@ -1453,7 +1485,7 @@ function normalizeCapturedJob(rawJob) {
         "created",
         `Captured to ${status === "saved" ? "Saved" : "Applied"}`,
         source ? `Captured from ${source}.` : "Captured from browser extension.",
-        { columnId: status, columnName: status === "saved" ? "Saved" : "Applied" }
+        { columnId: status, columnName: status === "saved" ? "Saved" : "Applied", at: capturedAt }
       ),
     ],
     contacts: [],
@@ -2255,6 +2287,7 @@ function syncExtensionBoardList() {
         id: board.id,
         name: board.name,
         jobIdentities: board.jobs.map((job) => getJobIdentity(job)).filter(Boolean),
+        jobs: HireLevelCaptureHistory.summarizeBoard(board, state.xpEvents, getJobIdentity),
       })),
       activeBoardId: state.activeBoardId,
       theme: getExtensionTheme(),

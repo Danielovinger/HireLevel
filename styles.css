@@ -482,7 +482,36 @@ textarea {
   justify-content: space-between;
   align-items: center;
   padding: 14px;
+  gap: 8px;
 }
+
+.column-heading { display: flex; align-items: center; min-width: 0; gap: 7px; }
+.column-heading h2 { overflow-wrap: anywhere; }
+.column-reorder-handle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 23px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+}
+.column-reorder-handle[hidden] { display: none; }
+.column-reorder-handle:hover { border-color: var(--line); background: var(--panel); color: var(--ink); }
+.column-reorder-handle:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.column-reorder-handle:active { cursor: grabbing; }
+.column-reordering { opacity: 0.45; }
+.reordering-columns { cursor: grabbing; }
+.column-insert-before { box-shadow: -5px 0 0 var(--accent); }
+.column-insert-after { box-shadow: 5px 0 0 var(--accent); }
+html[data-board-skin="terminal"] .column-reorder-handle { color: #b6eac3; }
 
 .column-header h2 {
   margin: 0;

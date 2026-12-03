@@ -8,6 +8,7 @@ Included files:
 
 - HireLevel.html
 - app.js
+- column-order.js, capture-history.js
 - styles.css
 - statistics.js, statistics-view.js, statistics.css
 - extension/
@@ -24,6 +25,13 @@ Choose Statistics in the navigation. Select a board to see application conversio
 compare any two default or custom stages, explore top companies and positions,
 and see application activity and response timing. Counts use jobs still on that
 board. Expand How these numbers work for the rules and older-history limitations.
+
+Arrange custom columns:
+
+Drag a custom column's move handle to its new position, including between the
+standard columns. Or focus its handle and press Alt+Left Arrow or Alt+Right Arrow.
+Its jobs move with it, and the order is saved for that board and in JSON backups.
+Standard columns keep their relative order.
 
 Please Notice:
 
@@ -54,6 +62,31 @@ Use the extension:
 5. Choose whether to add the job as Applied or Saved Jobs.
 6. Optionally enter a job-specific note.
 7. Click Add to HireLevel.
+8. If a matching job is found, review its board, current column, and application
+   date, then choose Yes, add another or No, cancel.
+
+Duplicate and repost checks:
+
+The extension checks all synced boards and jobs queued for import. It matches
+the same listing or the same position title and company, even if a repost has a
+new listing ID. It ignores differences in case, spacing, Unicode presentation,
+and modest punctuation, while keeping distinct roles and seniority levels separate.
+
+The confirmation shows each match's board, current column, and first application
+date when recorded. Application date not recorded means the date is unknown;
+Not applied yet is shown only when the available history supports it. Pending
+captures are labeled Queued for import. Reopen the tracker if older synced records
+show that their details are unavailable.
+
+Yes, add another creates a separate application on the selected board. No, cancel
+or Escape leaves your note intact and adds nothing. Changing the page or target
+board cancels an open confirmation.
+
+After an update:
+
+1. Reload HireLevel Capture in chrome://extensions or edge://extensions.
+2. Refresh HireLevel.html to sync the latest boards, columns, and application dates.
+3. Refresh open job pages to load the updated capture widget.
 
 Notes:
 

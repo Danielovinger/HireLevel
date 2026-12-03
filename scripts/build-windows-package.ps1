@@ -33,6 +33,8 @@ Copy-Item (Join-Path $repoRoot "styles.css") (Join-Path $packageRoot "styles.css
 Copy-Item (Join-Path $repoRoot "statistics.js") (Join-Path $packageRoot "statistics.js")
 Copy-Item (Join-Path $repoRoot "statistics-view.js") (Join-Path $packageRoot "statistics-view.js")
 Copy-Item (Join-Path $repoRoot "statistics.css") (Join-Path $packageRoot "statistics.css")
+Copy-Item (Join-Path $repoRoot "column-order.js") (Join-Path $packageRoot "column-order.js")
+Copy-Item (Join-Path $repoRoot "capture-history.js") (Join-Path $packageRoot "capture-history.js")
 
 Copy-Item (Join-Path $repoRoot "assets") (Join-Path $packageRoot "assets") -Recurse
 Copy-Item (Join-Path $repoRoot "extension") (Join-Path $packageRoot "extension") -Recurse

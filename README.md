@@ -17,7 +17,8 @@ HireLevel is a small offline-first job application board for organizing job-sear
 - Global account XP or separate XP per board.
 - Board and progression reset controls with confirmation prompts.
 - Kanban-style columns for Saved, Applied, First Positive Answer, Interviewing, Offer, and Reject.
-- Add custom columns.
+- Add custom columns and reorder them with their drag handles or Alt+Left/Right.
+- Check matching jobs across all boards and queued captures before adding a duplicate or repost, with the choice to add a separate application.
 - Drag jobs between columns or change status from an expanded card.
 - Expand cards to see the full description, notes, edit/delete actions, status selector, and original job link.
 - Personalize the board with Forest, Terminal, Guild Hall, Space Station, or Cozy Desk skins.
@@ -64,6 +65,8 @@ This keeps 25 XP actions useful through level 100, then makes the climb to level
 
 HireLevel supports multiple boards. Use the board selector to switch boards, or create a new board from the main toolbar.
 
+To reposition a custom column, drag its move handle to the desired place, including between the standard columns. For keyboard control, focus the handle and press **Alt+Left Arrow** or **Alt+Right Arrow**. The column's jobs move with it, and the order is saved for that board and included in JSON backups. Standard columns keep their relative order.
+
 The Settings tab lets you choose whether XP is shown as:
 
 - Global account XP across every board.
@@ -88,6 +91,8 @@ For non-technical users, download `HireLevel-windows.zip` from the latest GitHub
 ```text
 HireLevel.html
 app.js
+column-order.js
+capture-history.js
 styles.css
 statistics.js
 statistics-view.js
@@ -138,13 +143,15 @@ Dedicated capture logic is included for:
 
 Other career sites are captured using standard `JobPosting` structured data first, then common job-title, company, description, logo, and canonical-link patterns. Sites with unusual or protected page structures can still be tracked with URL entry and pasted job text.
 
-If a captured job is already on the selected board, the extension reports **Job already exists** instead of creating a duplicate.
+Before saving a capture, the extension checks every synced board and jobs still queued for import. It recognizes the same listing and jobs with the same position title and company, including reposts with a new listing ID. Matching ignores case, extra spaces, Unicode presentation differences, and modest punctuation differences; it keeps different seniority levels and distinct roles separate.
+
+When a match exists, the confirmation lists each matching job's board, current column, and first application date when recorded. It distinguishes **Application date not recorded** from **Not applied yet**, and labels pending captures **Queued for import**. Older synced records may need the tracker reopened to show their details. Choose **Yes, add another** to create a separate application on the selected board, or **No, cancel** to keep your note without adding a job. Escape also cancels. Moving to another page or changing the target board cancels an open confirmation.
 
 For the packaged Windows download, open `HireLevel.html` first, then enable **Allow access to file URLs** for the extension in the browser's extension details page. This lets the extension sync captures into the local tracker.
 
 Because job capture can run across career sites and cache their company logos locally, Chrome or Edge will show that the extension can read pages on websites. HireLevel uses that access inside the browser to recognize job pages, perform captures, and download logo images into local data. It does not upload page contents, job data, or browsing activity.
 
-After pulling updates, click the extension reload button in `chrome://extensions` or `edge://extensions`, then refresh any open LinkedIn and HireLevel tabs.
+After updating the files, click the extension reload button in `chrome://extensions` or `edge://extensions`. Refresh the HireLevel tracker to sync current boards, columns, and application dates, then refresh any open job-page tabs to load the updated capture widget.
 
 ## Privacy And Data Safety
 
@@ -158,7 +165,7 @@ Tracker data is saved locally. By default, HireLevel uses browser storage. In Ch
 
 ## Development and releases
 
-Run `node --test tests/*.test.js` for statistics and event-persistence checks. The app has no runtime package dependencies.
+Run `node --test tests/*.test.js` for statistics, event persistence, column ordering, application history, and capture regression checks. The app has no runtime package dependencies.
 
 See [the release workflow](docs/releasing.md) for packaging, GitHub publication, and the saved rule to update the live Desktop installation while preserving `HireLevel-data.json`.
 

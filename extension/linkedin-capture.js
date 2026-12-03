@@ -156,56 +156,48 @@
     if (button?.dataset.busy === "true") return;
     if (button) button.dataset.busy = "true";
     const captureId = createCaptureId();
+    const capturedPageUrl = location.href;
     latestCaptureId = captureId;
-    const boards = await getBoards();
-    const selectedBoardId = document.getElementById(selectId)?.value || (boards.length === 1 ? boards[0].id : null);
-    selectedBoardMemory = selectedBoardId || selectedBoardMemory;
-    const selectedBoard = boards.find((board) => board.id === selectedBoardId);
-    const status = getSelectedInitialStatus();
-    selectedStatusMemory = status;
-    const notes = getCaptureNote();
-    const scrapedJob = scrapeLinkedInJob();
-    const companyLogoDataUrl = await cacheCompanyLogo(scrapedJob.companyLogoUrl);
-    const job = {
-      ...scrapedJob,
-      companyLogoDataUrl,
-      captureId,
-      boardId: selectedBoardId,
-      boardName: selectedBoard?.name || "",
-      status,
-      notes,
-    };
-    await writeDebugLog({ type: "capture-clicked", source: "linkedin", captureId, url: location.href, job });
-
-    if (!job.title || !job.company) {
-      await writeDebugLog({
-        type: "capture-failed",
-        reason: "missing-title-or-company",
-        url: location.href,
-        job,
-        candidates: collectDebugCandidates(),
-      });
-      flash(button, "Could not read job", "#b42318");
-      if (button) button.dataset.busy = "false";
-      return;
-    }
-
-    if (selectedBoard?.jobIdentities?.includes(getCaptureIdentity(job))) {
-      await writeDebugLog({ type: "capture-duplicate", source: "linkedin", captureId, url: location.href, job });
-      flash(button, "Job already exists", "#b42318");
-      if (button) button.dataset.busy = "false";
-      return;
-    }
-
+    let job;
     try {
+      const boards = await getBoards();
+      const selectedBoardId = document.getElementById(selectId)?.value || (boards.length === 1 ? boards[0].id : null);
+      selectedBoardMemory = selectedBoardId || selectedBoardMemory;
+      const selectedBoard = boards.find((board) => board.id === selectedBoardId);
+      const isCurrentCapture = () => document.getElementById(buttonId) === button && location.href === capturedPageUrl &&
+        (document.getElementById(selectId)?.value || (boards.length === 1 ? boards[0].id : null)) === selectedBoardId;
+      const status = getSelectedInitialStatus();
+      selectedStatusMemory = status;
+      const notes = getCaptureNote();
+      job = {
+        ...scrapeLinkedInJob(), captureId, boardId: selectedBoardId,
+        boardName: selectedBoard?.name || "", status, notes,
+      };
+      await writeDebugLog({ type: "capture-clicked", source: job.source, captureId, url: capturedPageUrl, job });
+      if (!job.title || !job.company) {
+        await writeDebugLog({ type: "capture-failed", source: job.source, reason: "missing-title-or-company",
+          url: capturedPageUrl, job, candidates: collectDebugCandidates() });
+        flash(button, "Could not read job", "#b42318");
+        return;
+      }
+      if (!globalThis.HireLevelCaptureDuplicates?.confirm) throw new Error("Reload the extension and this page to check existing jobs.");
+      const decision = await globalThis.HireLevelCaptureDuplicates.confirm(job, { selectedBoard, button, isCurrent: isCurrentCapture });
+      if (!decision.confirmed || !isCurrentCapture()) {
+        flash(button, "Capture cancelled", "#64748b");
+        return;
+      }
+      if (decision.allowDuplicate) job.allowDuplicate = true;
+      job.companyLogoDataUrl = await cacheCompanyLogo(job.companyLogoUrl);
+      if (!isCurrentCapture()) return;
       const stored = await safeStorageSet({ [getPendingJobKey(captureId)]: job });
       if (!stored) throw new Error("Extension storage is unavailable. Reload the page after reloading the extension.");
-      await writeDebugLog({ type: "capture-succeeded", source: "linkedin", captureId, url: location.href, job });
-      clearCaptureNote();
-      flash(button, selectedBoard ? `Captured for ${selectedBoard.name}` : "Captured. Open tracker.", "#176c42");
+      await writeDebugLog({ type: "capture-succeeded", source: job.source, captureId, url: capturedPageUrl, job });
+      if (isCurrentCapture() && getCaptureNote() === notes) clearCaptureNote();
+      flash(button, selectedBoard ? "Captured for " + selectedBoard.name : "Captured. Open tracker.", "#176c42");
     } catch (error) {
-      await writeDebugLog({ type: "capture-storage-failed", source: "linkedin", captureId, url: location.href, message: error?.message || String(error), job });
-      flash(button, "Storage failed", "#b42318");
+      await writeDebugLog({ type: "capture-failed", source: job?.source, captureId, url: capturedPageUrl,
+        message: error?.message || String(error), job });
+      flash(button, "Capture failed", "#b42318");
     } finally {
       if (button) button.dataset.busy = "false";
     }

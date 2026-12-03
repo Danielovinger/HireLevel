@@ -121,7 +121,7 @@ foreach ($entry in $sourceTree | Where-Object { -not $_.PSIsContainer }) {
   if ($entry.Name -like '*data*.json') { throw "A release must not contain user data JSON: $relativeName" }
   $sourceFiles[$relativeName] = (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash
 }
-foreach ($requiredFile in @('HireLevel.html', 'app.js', 'styles.css', 'statistics.js', 'statistics-view.js', 'statistics.css', 'README.md', 'LICENSE', 'VERSION', 'windows-release-readme.txt', 'extension/manifest.json')) {
+foreach ($requiredFile in @('HireLevel.html', 'app.js', 'styles.css', 'statistics.js', 'statistics-view.js', 'statistics.css', 'column-order.js', 'capture-history.js', 'README.md', 'LICENSE', 'VERSION', 'windows-release-readme.txt', 'extension/manifest.json', 'extension/capture-duplicates.js')) {
   if (-not $sourceFiles.ContainsKey($requiredFile) -or (Get-Item -LiteralPath (Join-Path $sourceRoot $requiredFile)).Length -eq 0) {
     throw "Incomplete package: missing or empty $requiredFile"
   }

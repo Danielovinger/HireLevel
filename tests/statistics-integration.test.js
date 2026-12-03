@@ -53,7 +53,7 @@ function appHarness() {
     "cleanText", "createId", "normalizeTimeline", "normalizeContacts", "ensureJobCollections",
     "stageEventMetadata", "createTimelineEvent", "addJobTimelineEvent", "addJobTimelineEventToJob",
     "createXpEvent", "getColumnXp", "getColumnName", "awardXpForColumn", "moveJob", "getAppendIndexForStatus",
-    "normalizeCapturedJob", "normalizeInitialCaptureStatus", "normalizeCapturedNote", "normalizeImageDataUrl",
+    "normalizeCapturedJob", "normalizeInitialCaptureStatus", "normalizeCapturedNote", "normalizeImageDataUrl", "addCapturedJob", "getJobIdentity",
     "createBoard", "cloneDefaultColumns", "normalizeColumns", "isDefaultColumn", "getActiveBoard", "ensureActiveBoard",
     "getDefaultSettings", "normalizeSettings", "normalizeAchievements", "normalizeAppEvents", "migrateState",
     "renderCard", "renderContactLog", "renderTimeline", "populateStatusSelect", "formatDate", "formatDateTime",
@@ -151,6 +151,66 @@ test("browser capture distinguishes saved from applied despite both receiving da
   assert.equal(stats.totalJobs, 2);
   assert.equal(stats.appliedJobs, 1);
   assert.equal(stats.companies[0].name, "Other");
+});
+
+test("confirmed duplicate captures create separate jobs without altering the original history", () => {
+  const app = appHarness();
+  const board = app.state.boards[0];
+  const raw = { title: "Engineer", company: "Acme", source: "linkedin", externalId: "123", url: "https://www.linkedin.com/jobs/view/123/", status: "applied", notes: "Original note", captureId: "original" };
+  app.addCapturedJob(raw);
+  app.moveJob(board.jobs[0].id, "rejected");
+  const original = JSON.stringify(board.jobs[0]);
+  const result = app.addCapturedJob({ ...raw, captureId: "confirmed", allowDuplicate: true, notes: "Applying again" });
+  assert.equal(result.action, "added");
+  assert.equal(board.jobs.length, 2);
+  assert.equal(JSON.stringify(board.jobs[0]), original);
+  assert.notEqual(board.jobs[0].id, board.jobs[1].id);
+  assert.equal(board.jobs[1].status, "applied");
+  assert.equal(board.jobs[1].notes, "Applying again");
+  assert.equal(board.jobs[1].captureId, "confirmed");
+  assert.equal(board.jobs[1].timeline[0].columnId, "applied");
+});
+
+test("queued captures retain their capture date on later import and reject invalid dates", () => {
+  const app = appHarness();
+  const raw = { title: "Engineer", company: "Acme", status: "applied", capturedAt: "2026-11-01T09:30:00.000Z" };
+  const imported = app.normalizeCapturedJob(raw);
+  assert.equal(imported.dateApplied, "2026-11-01");
+  assert.equal(imported.timeline[0].at, raw.capturedAt);
+  const saved = app.normalizeCapturedJob({ ...raw, status: "saved" });
+  assert.equal(saved.timeline[0].at, raw.capturedAt);
+  assert.equal(saved.timeline[0].columnId, "saved");
+  for (const capturedAt of [undefined, "invalid", "2026-02-30T09:30:00.000Z"]) {
+    const fallback = app.normalizeCapturedJob({ ...raw, capturedAt });
+    assert.ok(Math.abs(Date.now() - Date.parse(fallback.timeline[0].at)) < 2000);
+    assert.equal(fallback.dateApplied, fallback.timeline[0].at.slice(0, 10));
+  }
+});
+
+test("an approved capture is idempotent after save, edit, and reload", () => {
+  const app = appHarness();
+  const raw = { title: "Engineer", company: "Acme", source: "linkedin", externalId: "123", status: "applied", captureId: "confirmed", allowDuplicate: true };
+  const first = app.addCapturedJob(raw);
+  const xpCount = app.state.xpEvents.length;
+  assert.equal(app.addCapturedJob(raw).jobId, first.jobId);
+  app.editingJobId = first.jobId;
+  app.submitJob({ notes: "My update" });
+  app.state = app.migrateState(JSON.parse(app.lastSavedState));
+  assert.equal(app.state.boards[0].jobs[0].captureId, "confirmed");
+  assert.equal(app.addCapturedJob(raw).jobId, first.jobId);
+  assert.equal(app.state.boards[0].jobs.length, 1);
+  assert.equal(app.state.boards[0].jobs[0].notes, "My update");
+  assert.equal(app.state.xpEvents.length, xpCount);
+});
+
+test("only an explicit approval bypasses listing identity and new repost IDs import normally", () => {
+  const app = appHarness();
+  const raw = { title: "Engineer", company: "Acme", source: "linkedin", externalId: "123", status: "applied", captureId: "first" };
+  app.addCapturedJob(raw);
+  assert.equal(app.addCapturedJob({ ...raw, captureId: "not-approved", allowDuplicate: "true" }).action, "existing");
+  assert.equal(app.state.boards[0].jobs.length, 1);
+  assert.equal(app.addCapturedJob({ ...raw, externalId: "456", captureId: "repost", allowDuplicate: true }).action, "added");
+  assert.equal(app.state.boards[0].jobs.length, 2);
 });
 
 test("legacy migration retains stage membership without manufacturing event dates", () => {

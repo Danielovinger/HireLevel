@@ -72,6 +72,8 @@
           </section>
 
           <section id="board" class="board" aria-label="Job application board"></section>
+          <p id="columnReorderHelp" class="sr-only">Drag a custom column's move handle to change its position, or focus the handle and press Alt plus Left or Right arrow. All jobs stay in their column.</p>
+          <p id="columnReorderStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
         </section>
 
         <section id="statisticsView" class="view statistics-view" aria-labelledby="statisticsTitle" hidden>
@@ -360,7 +362,10 @@
     <template id="columnTemplate">
       <section class="column">
         <header class="column-header">
-          <h2></h2>
+          <div class="column-heading">
+            <button class="column-reorder-handle" type="button" draggable="false" title="Move column: drag or use Alt + Left / Right arrow" hidden><span aria-hidden="true">⠿</span></button>
+            <h2></h2>
+          </div>
           <div class="column-actions">
             <span class="count"></span>
             <button class="column-menu" type="button" title="Delete empty column">x</button>
@@ -435,6 +440,8 @@
 
     <script src="statistics.js"></script>
     <script src="statistics-view.js"></script>
+    <script src="column-order.js"></script>
+    <script src="capture-history.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
